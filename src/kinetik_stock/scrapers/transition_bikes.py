@@ -314,53 +314,37 @@ class TransitionBikesScraper(BaseScraper):
             )
 
     def _open_stock_list(self) -> None:
-        """Open the dashboard's Stock List section and wait for its table."""
+        """Open the dashboard's Stock List section and wait for its data."""
         if self.page.query_selector(STOCK_NAV_SELECTOR) is None:
             self.page.goto(ACCOUNT_URL)
         link = self.page.query_selector(STOCK_NAV_SELECTOR)
         if link is not None:
             link.evaluate("el => el.click()")
         try:
-            self.page.wait_for_selector(
-                f"{STOCK_CONTAINER_SELECTOR} table tr td",
-                state="attached",
+            self.page.wait_for_function(
+                "() => Array.isArray(window.atStockRows) && window.atStockRows.length > 0",
                 timeout=20000,
             )
         except Exception:
-            logger.debug("Stock list table did not appear; reading what loaded")
-        try:
-            self.page.wait_for_load_state("networkidle", timeout=15000)
-        except Exception:
-            pass
+            logger.debug("Stock list data did not appear; reading what loaded")
 
     def fetch_stock(self) -> list[StockItem]:
         self._open_stock_list()
         source_url = self.page.url
 
-        # Materialize every row's cell text up front. ETA lookups below
-        # navigate self.page away to a different site entirely, which would
-        # invalidate any live element handles still held from this page.
-        raw_rows: list[list[str]] = []
-        for table in self.page.query_selector_all(f"{STOCK_CONTAINER_SELECTOR} table"):
-            for row in table.query_selector_all("tr"):
-                cell_texts = [
-                    cell.inner_text().strip() for cell in row.query_selector_all("td")
-                ]
-                cell_texts = [text for text in cell_texts if text]
-
-                if len(cell_texts) < MIN_FIELDS:
-                    continue
-                if cell_texts[1].strip().upper() == "VENDOR":
-                    continue  # header row
-
-                raw_rows.append(cell_texts)
+        # The portal renders the list with Tabulator (virtualised divs, only
+        # a few dozen rows in the DOM) but keeps every row in a JS array, so
+        # read that. Materialised up front: ETA lookups below navigate away.
+        raw_rows: list[dict] = self.page.evaluate(
+            "() => Array.isArray(window.atStockRows) ? window.atStockRows : []"
+        )
 
         if not raw_rows:
             raise RuntimeError(
                 "Transition Bikes' stock list page has no recognizable stock rows - "
                 "its layout may have changed. " + self.describe_page("transition_bikes_stock_empty")
             )
-        categories = {r[0].strip().lower() for r in raw_rows}
+        categories = {str(r.get("cat", "")).strip().lower() for r in raw_rows}
         if not categories & INCLUDE_CATEGORIES:
             raise RuntimeError(
                 f"Transition Bikes' stock list has {len(raw_rows)} rows but none in "
@@ -369,9 +353,11 @@ class TransitionBikesScraper(BaseScraper):
             )
 
         items: list[StockItem] = []
-        for cell_texts in raw_rows:
-            category, _vendor, product_field, part_number = cell_texts[:4]
-            raw_status = cell_texts[-1]
+        for row in raw_rows:
+            category = str(row.get("cat", ""))
+            product_field = str(row.get("name", ""))
+            part_number = str(row.get("part", ""))
+            raw_status = str(row.get("s1", "")).strip()
 
             if category.strip().lower() not in INCLUDE_CATEGORIES:
                 continue
@@ -379,7 +365,10 @@ class TransitionBikesScraper(BaseScraper):
             product_title, variant = split_product_and_variant(product_field)
             size, color = split_size_color(variant)
             status = normalize_status(raw_status)
-            regular_retail_price = parse_regular_retail_price(cell_texts[4:-1])
+            try:
+                regular_retail_price = float(str(row.get("retail", "")).rstrip("."))
+            except ValueError:
+                regular_retail_price = None
 
             item = StockItem(
                 brand=self.brand_config.name,

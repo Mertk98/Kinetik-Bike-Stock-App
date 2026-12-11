@@ -47,14 +47,14 @@ def _stock_scraper(browser, html):
     return scraper
 
 
-def _dashboard(fragment):
-    """Dashboard whose Stock List link loads `fragment` into the container, like the real portal."""
+def _dashboard(rows):
+    """Dashboard whose Stock List link exposes `rows` as atStockRows, like the real portal."""
+    import json
     return (
         "<html><body><a class='AccountNavItem' reflocation='StockList' href='#'>Stock List</a>"
         "<div id='CustAddressAreaStockList'></div><script>"
         "document.querySelector('a').addEventListener('click',e=>{e.preventDefault();"
-        "document.getElementById('CustAddressAreaStockList').innerHTML=%r;});</script></body></html>"
-        % fragment
+        "window.atStockRows=%s;});</script></body></html>" % json.dumps(rows)
     )
 
 
@@ -71,14 +71,42 @@ def test_stock_page_layout_change_is_reported(monkeypatch, tmp_path):
     assert (tmp_path / "transition_bikes_stock_empty.html").exists()
 
 
+def _row(**kw):
+    base_row = {"cat": "Complete Bikes", "vendor": "TBC", "name": "Complete: Bandit Hardtail (One Size, Dune)",
+                "part": "TR.010.25885", "retail": "1899", "s1": "In Stock", "s1k": "in"}
+    base_row.update(kw)
+    return base_row
+
+
 def test_renamed_bike_category_is_reported(monkeypatch, tmp_path):
     monkeypatch.setattr(base, "DEBUG_DIR", tmp_path)
-    row = "<tr><td>Bikes</td><td>Transition</td><td>Complete: Spur (Large, Red)</td><td>P1</td><td>$1.00</td><td>In Stock</td></tr>"
     with sync_playwright() as p:
         browser = launch_chromium(p, headless=True)
         try:
-            scraper = _stock_scraper(browser, _dashboard(f"<table>{row}</table>"))
+            scraper = _stock_scraper(browser, _dashboard([_row(cat="Bikes")]))
             with pytest.raises(RuntimeError, match="categories seen: \\['bikes'\\]"):
                 scraper.fetch_stock()
         finally:
             browser.close()
+
+
+def test_stock_rows_are_read_from_portal_data(monkeypatch, tmp_path):
+    monkeypatch.setattr(base, "DEBUG_DIR", tmp_path)
+    rows = [
+        _row(),
+        _row(name="Complete: TR11 Alloy GX (Large, Nightshade)", part="TR.1", retail="8999.00",
+             s1="Low Stock (3)", s1k="low"),
+        _row(name="Complete: Ripcord (One Size, Raw Alloy)", part="R1", s1="Out Of Stock", s1k="out"),
+        _row(cat="Accessories", name="Bell", part="B1"),
+    ]
+    with sync_playwright() as p:
+        browser = launch_chromium(p, headless=True)
+        try:
+            scraper = _stock_scraper(browser, _dashboard(rows))
+            items = scraper.fetch_stock()
+        finally:
+            browser.close()
+    assert [i.sku for i in items] == ["TR.010.25885", "TR.1", "R1"]
+    assert items[0].status.name == "IN_STOCK" and items[0].regular_retail_price == 1899.0
+    assert items[1].status.name == "LOW_STOCK" and items[1].size == "Large" and items[1].color == "Nightshade"
+    assert items[2].status.name == "OUT_OF_STOCK"
