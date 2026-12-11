@@ -311,6 +311,10 @@ class TransitionBikesScraper(BaseScraper):
 
     def fetch_stock(self) -> list[StockItem]:
         self.page.goto(STOCK_PAGE_URL)
+        try:
+            self.page.wait_for_load_state("networkidle", timeout=15000)
+        except Exception:
+            logger.debug("Stock page never went network-idle; reading it anyway")
         source_url = self.page.url
 
         # Materialize every row's cell text up front. ETA lookups below
@@ -330,6 +334,19 @@ class TransitionBikesScraper(BaseScraper):
                     continue  # header row
 
                 raw_rows.append(cell_texts)
+
+        if not raw_rows:
+            raise RuntimeError(
+                "Transition Bikes' stock list page has no recognizable stock rows - "
+                "its layout may have changed. " + self.describe_page("transition_bikes_stock_empty")
+            )
+        categories = {r[0].strip().lower() for r in raw_rows}
+        if not categories & INCLUDE_CATEGORIES:
+            raise RuntimeError(
+                f"Transition Bikes' stock list has {len(raw_rows)} rows but none in "
+                f"{sorted(INCLUDE_CATEGORIES)} - categories seen: {sorted(categories)[:10]}. "
+                + self.describe_page("transition_bikes_stock_no_bikes")
+            )
 
         items: list[StockItem] = []
         for cell_texts in raw_rows:
@@ -374,6 +391,12 @@ class TransitionBikesScraper(BaseScraper):
 
             items.append(item)
 
+        unknown = sorted({i.raw_status_text for i in items if i.status == StockStatus.UNKNOWN})
+        if unknown:
+            logger.warning(
+                "%d Transition item(s) had an availability wording not recognized: %s",
+                sum(1 for i in items if i.status == StockStatus.UNKNOWN), unknown[:10],
+            )
         return items
 
     def _clear_overlays(self) -> None:

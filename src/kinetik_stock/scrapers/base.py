@@ -56,7 +56,9 @@ class BaseScraper(ABC):
             DEBUG_DIR.mkdir(parents=True, exist_ok=True)
             shot = DEBUG_DIR / f"{label}.png"
             self.page.screenshot(path=str(shot))
-            summary += f" (screenshot: {shot})"
+            html = DEBUG_DIR / f"{label}.html"
+            html.write_text(self.page.content(), encoding="utf-8")
+            summary += f" (screenshot: {shot}, page HTML: {html})"
         except Exception:
             logger.debug("Couldn't save debug screenshot", exc_info=True)
         return summary

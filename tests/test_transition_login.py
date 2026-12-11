@@ -35,3 +35,39 @@ def test_failed_login_explains_what_the_browser_saw(monkeypatch, tmp_path):
     assert "login form is still showing" in msg
     assert "Invalid username or password" in msg and "Dealer Login" in msg
     assert (tmp_path / "transition_bikes_login_failed.png").exists()
+
+
+def _stock_scraper(browser, html):
+    brand = BrandConfig(
+        key="transition_bikes", name="Transition Bikes", portal_url="https://b2b.transitionbikes.com/Account",
+        scraper="x", username_env="TB_USER", password_env="TB_PASS",
+    )
+    scraper = transition_bikes.TransitionBikesScraper(brand, browser)
+    scraper.page.route("**/*", lambda r: r.fulfill(status=200, content_type="text/html", body=html))
+    return scraper
+
+
+def test_stock_page_layout_change_is_reported(monkeypatch, tmp_path):
+    monkeypatch.setattr(base, "DEBUG_DIR", tmp_path)
+    with sync_playwright() as p:
+        browser = launch_chromium(p, headless=True)
+        try:
+            scraper = _stock_scraper(browser, "<html><body><div>Stock list moved to a new widget</div></body></html>")
+            with pytest.raises(RuntimeError, match="layout may have changed"):
+                scraper.fetch_stock()
+        finally:
+            browser.close()
+    assert (tmp_path / "transition_bikes_stock_empty.html").exists()
+
+
+def test_renamed_bike_category_is_reported(monkeypatch, tmp_path):
+    monkeypatch.setattr(base, "DEBUG_DIR", tmp_path)
+    row = "<tr><td>Bikes</td><td>Transition</td><td>Complete: Spur (Large, Red)</td><td>P1</td><td>$1.00</td><td>In Stock</td></tr>"
+    with sync_playwright() as p:
+        browser = launch_chromium(p, headless=True)
+        try:
+            scraper = _stock_scraper(browser, f"<table>{row}</table>")
+            with pytest.raises(RuntimeError, match="categories seen: \\['bikes'\\]"):
+                scraper.fetch_stock()
+        finally:
+            browser.close()
