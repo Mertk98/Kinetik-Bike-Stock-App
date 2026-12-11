@@ -195,6 +195,16 @@ def split_description(description: str) -> tuple[str, Optional[str]]:
     return description.strip(), None
 
 
+def devinci_model(product_title: str) -> str:
+    """'Bike Troy | 29" Deore 12s' -> 'Troy': the portal's description is
+    'Bike <Model> | <build> | <Colour>'; the model is the first segment
+    without the leading 'Bike'."""
+    first = product_title.split("|", 1)[0].strip()
+    if first.lower().startswith("bike "):
+        first = first[5:].strip()
+    return first or product_title.strip()
+
+
 # Confirmed against the user's real 128-row inventory CSV: unlike the
 # assumption this module started with, each row is already one specific
 # SKU+size, not one row per SKU covering all 5 sizes - the same
@@ -341,7 +351,7 @@ def build_availability_report(items: list[StockItem], rows: list[dict]) -> list[
             {
                 "System ID": system_id,
                 "Manufact. SKU": sku,
-                "Description": description,
+                "Description": devinci_model(matched.product_title) or description,
                 "Size": size,
                 "Colour": matched.color or "",
                 "Status": status_text,

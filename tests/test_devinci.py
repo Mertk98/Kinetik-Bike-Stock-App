@@ -12,6 +12,7 @@ from kinetik_stock.config import BrandConfig
 from kinetik_stock.models import StockItem, StockStatus
 from kinetik_stock.scrapers import devinci as devinci_module
 from kinetik_stock.scrapers.devinci import (
+    devinci_model,
     DevinciScraper,
     _closest_schedule_date,
     _decode_response_body,
@@ -728,7 +729,7 @@ def test_build_availability_report_matches_by_sku_and_size():
     )
     # Descriptions are passed through as-is now (they already carry their
     # own size), not rewritten with a "- SIZE" suffix.
-    assert by_id["1"]["Description"] == "Bike Spartan MX GX AXS Deep Olive XS29"
+    assert by_id["1"]["Description"] == "Test Bike"
 
     # No Manufacturer SKU on file at all is treated as discontinued (per
     # the user).
@@ -771,3 +772,8 @@ def test_generate_availability_report_uses_fetch_stock_and_matches_size(tmp_path
             browser.close()
 
     assert [r["Status"] for r in rows] == ["Available", "Available"]
+
+
+def test_devinci_model_extracted_from_portal_description():
+    assert devinci_model('Bike Troy | 29" Deore 12s') == "Troy"
+    assert devinci_model("Kobain") == "Kobain"
