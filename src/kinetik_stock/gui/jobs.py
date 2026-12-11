@@ -28,11 +28,11 @@ OUTPUT_DIR = REPO_ROOT / "output"
 REPORTS = {
     "norco": (
         "kinetik_stock.scrapers.norco", "NorcoScraper",
-        "write_norco_report_csv", "NORCO_ITEMS_CSV", "norco_report.csv",
+        "write_norco_shared_csv", "NORCO_ITEMS_CSV", "norco_report.csv",
     ),
     "devinci": (
         "kinetik_stock.scrapers.devinci", "DevinciScraper",
-        "write_devinci_report_csv", "DEVINCI_ITEMS_CSV", "devinci_report.csv",
+        "write_devinci_shared_csv", "DEVINCI_ITEMS_CSV", "devinci_report.csv",
     ),
     "santa_cruz": (
         "kinetik_stock.scrapers.santa_cruz", "SantaCruzScraper",

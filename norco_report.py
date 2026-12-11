@@ -25,7 +25,7 @@ from kinetik_stock.config import load_brand_configs  # noqa: E402
 from kinetik_stock.scrapers.norco import (  # noqa: E402
     NORCO_ITEMS_CSV,
     NorcoScraper,
-    write_norco_report_csv,
+    write_norco_shared_csv,
 )
 
 
@@ -74,7 +74,7 @@ def main() -> int:
         finally:
             browser.close()
 
-    write_norco_report_csv(rows, args.output)
+    write_norco_shared_csv(rows, args.output)
     print(f"Wrote {len(rows)} rows to {args.output}")
     return 0
 

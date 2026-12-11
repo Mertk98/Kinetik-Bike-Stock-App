@@ -789,3 +789,23 @@ def test_split_item_text_into_description_colour_size():
         "Devinci Kobain Deore Navy",
         "",
     )
+
+
+def test_devinci_shared_csv_uses_the_transition_columns(tmp_path):
+    import csv
+    from kinetik_stock.csv_export import CSV_FIELDNAMES
+    from kinetik_stock.scrapers.devinci import write_devinci_shared_csv
+
+    items = [StockItem(brand="Devinci", sku="S1", product_title="x", status=StockStatus.IN_STOCK,
+                       size="L", color="Feeling Purple", regular_retail_price=5999.0)]
+    rows = build_availability_report(items, [{
+        "system_id": "1", "manufacturer_sku": "S1",
+        "item_description": "Devinci Troy ST Eagle 90 Gloss Feeling Purple L29",
+    }])
+    out = tmp_path / "d.csv"
+    write_devinci_shared_csv(rows, out)
+    got = list(csv.DictReader(open(out, encoding="utf-8")))
+    assert list(got[0].keys()) == CSV_FIELDNAMES
+    assert got[0]["brand"] == "Devinci" and got[0]["size"] == "L"
+    assert got[0]["product_title"] == "Devinci Troy ST Eagle 90"
+    assert got[0]["color"] == "Gloss Feeling Purple" and got[0]["availability"] == "in_stock"

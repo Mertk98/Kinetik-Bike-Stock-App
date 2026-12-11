@@ -8,6 +8,7 @@ from typing import Optional
 from urllib.parse import urlencode, urljoin
 
 from kinetik_stock.config import REPO_ROOT
+from kinetik_stock.csv_export import shared_row, write_shared_layout
 from kinetik_stock.models import StockItem, StockStatus
 from kinetik_stock.scrapers.base import BaseScraper
 
@@ -252,6 +253,7 @@ def _parse_size_from_description(description: str) -> Optional[str]:
 # one output row per input row - not one per scraped size, which is what
 # this module originally (and wrongly) assumed and caused duplicate rows
 # for every size of a SKU on every one of that SKU's own input rows.
+BRAND_NAME = "Devinci"
 DEVINCI_ITEMS_CSV = REPO_ROOT / "config" / "devinci_items.csv"
 DEVINCI_REPORT_FIELDNAMES = [
     "System ID",
@@ -287,9 +289,14 @@ def _load_devinci_items(path: Path = DEVINCI_ITEMS_CSV) -> list[dict]:
 def write_devinci_report_csv(rows: list[dict], output_path: Path) -> None:
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with open(output_path, "w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=DEVINCI_REPORT_FIELDNAMES)
+        writer = csv.DictWriter(f, fieldnames=DEVINCI_REPORT_FIELDNAMES, extrasaction="ignore")
         writer.writeheader()
         writer.writerows(rows)
+
+
+def write_devinci_shared_csv(rows: list[dict], output_path: Path) -> None:
+    """Same columns as every other brand's output (the Transition layout)."""
+    write_shared_layout(rows, output_path)
 
 
 def _report_status_and_eta(item: StockItem) -> tuple[str, str]:
@@ -341,6 +348,9 @@ def build_availability_report(items: list[StockItem], rows: list[dict]) -> list[
                     "Size": size or "",
                     "Status": "Discontinued",
                     "ETA": "N/A",
+                    "_shared": shared_row(
+                        BRAND_NAME, sku, model_text, size, colour_text, None, "discontinued", None
+                    ),
                 }
             )
             continue
@@ -362,6 +372,9 @@ def build_availability_report(items: list[StockItem], rows: list[dict]) -> list[
                     "Size": size or "",
                     "Status": "N/A",
                     "ETA": "N/A",
+                    "_shared": shared_row(
+                        BRAND_NAME, sku, model_text, size, colour_text, None, "unknown", None
+                    ),
                 }
             )
             continue
@@ -376,6 +389,10 @@ def build_availability_report(items: list[StockItem], rows: list[dict]) -> list[
                 "Size": size,
                 "Status": status_text,
                 "ETA": eta_text,
+                "_shared": shared_row(
+                    BRAND_NAME, sku, model_text, size, colour_text,
+                    matched.regular_retail_price, matched.status.value, matched.eta_date,
+                ),
             }
         )
 

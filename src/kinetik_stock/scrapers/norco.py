@@ -9,6 +9,7 @@ from typing import Optional
 logger = logging.getLogger(__name__)
 
 from kinetik_stock.config import REPO_ROOT
+from kinetik_stock.csv_export import shared_row, write_shared_layout
 from kinetik_stock.models import StockItem, StockStatus
 from kinetik_stock.scrapers.base import BaseScraper
 
@@ -169,9 +170,14 @@ def _load_norco_items(path: Path = NORCO_ITEMS_CSV) -> list[dict]:
 def write_norco_report_csv(rows: list[dict], output_path: Path) -> None:
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with open(output_path, "w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=NORCO_REPORT_FIELDNAMES)
+        writer = csv.DictWriter(f, fieldnames=NORCO_REPORT_FIELDNAMES, extrasaction="ignore")
         writer.writeheader()
         writer.writerows(rows)
+
+
+def write_norco_shared_csv(rows: list[dict], output_path: Path) -> None:
+    """Same columns as every other brand's output (the Transition layout)."""
+    write_shared_layout(rows, output_path)
 
 
 class NorcoScraper(BaseScraper):
@@ -264,11 +270,13 @@ class NorcoScraper(BaseScraper):
             )
             status_text, eta_text = "N/A", "N/A"
             size_text, colour_text = "", ""
+            avail, eta_iso, price = "unknown", None, None
 
             if not item_number:
                 # No Manufact. SKU on file at all means LTP has nothing to
                 # search for - per the user, treated as discontinued.
                 status_text, eta_text = "Discontinued", "N/A"
+                avail = "discontinued"
             else:
                 try:
                     page_items = self._scrape_item_page(item_number)
@@ -290,6 +298,8 @@ class NorcoScraper(BaseScraper):
                 else:
                     status_text, eta_text = _report_status_and_eta(matched)
                     size_text, colour_text = matched.size or "", matched.color or ""
+                    avail, eta_iso = matched.status.value, matched.eta_date
+                    price = matched.regular_retail_price
 
             report_rows.append(
                 {
@@ -300,6 +310,10 @@ class NorcoScraper(BaseScraper):
                     "Colour": colour_text,
                     "Status": status_text,
                     "ETA": eta_text,
+                    "_shared": shared_row(
+                        self.brand_config.name, item_number, item_text, size_text,
+                        colour_text, price, avail, eta_iso,
+                    ),
                 }
             )
         return report_rows
