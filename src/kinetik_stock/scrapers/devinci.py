@@ -231,6 +231,7 @@ DEVINCI_REPORT_FIELDNAMES = [
     "Manufact. SKU",
     "Description",
     "Size",
+    "Colour",
     "Status",
     "ETA",
 ]
@@ -307,6 +308,7 @@ def build_availability_report(items: list[StockItem], rows: list[dict]) -> list[
                     "Manufact. SKU": sku,
                     "Description": description,
                     "Size": size or "",
+                    "Colour": "",
                     "Status": "Discontinued",
                     "ETA": "N/A",
                 }
@@ -327,6 +329,7 @@ def build_availability_report(items: list[StockItem], rows: list[dict]) -> list[
                     "Manufact. SKU": sku,
                     "Description": description,
                     "Size": size or "",
+                    "Colour": "",
                     "Status": "N/A",
                     "ETA": "N/A",
                 }
@@ -340,6 +343,7 @@ def build_availability_report(items: list[StockItem], rows: list[dict]) -> list[
                 "Manufact. SKU": sku,
                 "Description": description,
                 "Size": size,
+                "Colour": matched.color or "",
                 "Status": status_text,
                 "ETA": eta_text,
             }

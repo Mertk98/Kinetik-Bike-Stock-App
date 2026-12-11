@@ -325,6 +325,8 @@ def test_generate_availability_report(tmp_path, monkeypatch):
 
     assert by_system_id["1"]["Status"] == "Available (7)"
     assert by_system_id["1"]["ETA"] == "Now"
+    assert "Size" in by_system_id["1"] and "Colour" in by_system_id["1"]
+    assert by_system_id["3"]["Size"] == "" and by_system_id["3"]["Colour"] == ""
 
     # No Manufact. SKU on file is treated as discontinued.
     assert by_system_id["2"]["Status"] == "Discontinued"

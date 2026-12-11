@@ -53,7 +53,7 @@ PRODUCT_PAGE_LOAD_TIMEOUT_MS = 15000
 # doesn't have one on file yet), "Item" (their own free-text model/size/
 # color description, kept only for the report - not parsed for anything).
 NORCO_ITEMS_CSV = REPO_ROOT / "config" / "norco_items.csv"
-NORCO_REPORT_FIELDNAMES = ["System ID", "Manufact. SKU", "Item", "Status", "ETA"]
+NORCO_REPORT_FIELDNAMES = ["System ID", "Manufact. SKU", "Item", "Size", "Colour", "Status", "ETA"]
 
 # Column labels vary by product line (e.g. an e-bike page might add "Motor"),
 # so columns are matched by their header text, not by a fixed col_N index.
@@ -263,6 +263,7 @@ class NorcoScraper(BaseScraper):
                 row["item_text"],
             )
             status_text, eta_text = "N/A", "N/A"
+            size_text, colour_text = "", ""
 
             if not item_number:
                 # No Manufact. SKU on file at all means LTP has nothing to
@@ -288,12 +289,15 @@ class NorcoScraper(BaseScraper):
                     )
                 else:
                     status_text, eta_text = _report_status_and_eta(matched)
+                    size_text, colour_text = matched.size or "", matched.color or ""
 
             report_rows.append(
                 {
                     "System ID": system_id,
                     "Manufact. SKU": item_number,
                     "Item": item_text,
+                    "Size": size_text,
+                    "Colour": colour_text,
                     "Status": status_text,
                     "ETA": eta_text,
                 }

@@ -705,6 +705,7 @@ def test_build_availability_report_matches_by_sku_and_size():
         "Out of Stock",
         "N/A",
     )
+    assert all("Colour" in r for r in report_rows)
     assert (by_id["2"]["Size"], by_id["2"]["Status"], by_id["2"]["ETA"]) == (
         "S",
         "Available",
