@@ -7,7 +7,7 @@ from kinetik_stock.scrapers import base, transition_bikes
 
 LOGIN_HTML = """<html><head><title>Dealer Login</title></head><body>
 <p class="err">Invalid username or password.</p>
-<form><input name="Username"><input name="Password" type="password">
+<form name="frmLogin"><input name="Username"><input name="Password" type="password">
 <button type="submit">Log in</button></form></body></html>"""
 
 
@@ -47,6 +47,17 @@ def _stock_scraper(browser, html):
     return scraper
 
 
+def _dashboard(fragment):
+    """Dashboard whose Stock List link loads `fragment` into the container, like the real portal."""
+    return (
+        "<html><body><a class='AccountNavItem' reflocation='StockList' href='#'>Stock List</a>"
+        "<div id='CustAddressAreaStockList'></div><script>"
+        "document.querySelector('a').addEventListener('click',e=>{e.preventDefault();"
+        "document.getElementById('CustAddressAreaStockList').innerHTML=%r;});</script></body></html>"
+        % fragment
+    )
+
+
 def test_stock_page_layout_change_is_reported(monkeypatch, tmp_path):
     monkeypatch.setattr(base, "DEBUG_DIR", tmp_path)
     with sync_playwright() as p:
@@ -66,7 +77,7 @@ def test_renamed_bike_category_is_reported(monkeypatch, tmp_path):
     with sync_playwright() as p:
         browser = launch_chromium(p, headless=True)
         try:
-            scraper = _stock_scraper(browser, f"<table>{row}</table>")
+            scraper = _stock_scraper(browser, _dashboard(f"<table>{row}</table>"))
             with pytest.raises(RuntimeError, match="categories seen: \\['bikes'\\]"):
                 scraper.fetch_stock()
         finally:

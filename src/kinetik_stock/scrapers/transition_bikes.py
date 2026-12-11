@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 USERNAME_SELECTOR = "input[name='Username']"
 PASSWORD_SELECTOR = "input[name='Password']"
 # The only <button> on the page - the footer form uses <input type="submit">.
-LOGIN_BUTTON_SELECTOR = "button[type='submit']"
+LOGIN_BUTTON_SELECTOR = "form[name='frmLogin'] button[type='submit']"
 
 # Confirmed against the real post-login account page (Account_Home.cfm):
 # a successful login lands somewhere with an /Account/Logout link in the nav.
@@ -27,7 +27,11 @@ LOGGED_IN_CHECK_TIMEOUT_MS = 10000
 # (refLocation="StockList" refURL="/Account_StockList.cfm") that AJAX-loads
 # this URL's HTML into the page. Navigating there directly re-uses the same
 # authenticated session/cookies.
-STOCK_PAGE_URL = "https://b2b.transitionbikes.com/Account_StockList.cfm"
+# The stock list is no longer a standalone page: the dashboard loads it by
+# script into this container when the "Stock List" sidebar link is clicked.
+ACCOUNT_URL = "https://b2b.transitionbikes.com/Account/Main?PG=StockList"
+STOCK_NAV_SELECTOR = "a.AccountNavItem[reflocation='StockList']"
+STOCK_CONTAINER_SELECTOR = "#CustAddressAreaStockList"
 
 # The stock list also includes Accessories, Components, Parts, Frames, etc.
 # Only bikes matter for Timesact/storefront availability, so filter to this
@@ -309,19 +313,35 @@ class TransitionBikesScraper(BaseScraper):
                 + self.describe_page("transition_bikes_login_failed")
             )
 
-    def fetch_stock(self) -> list[StockItem]:
-        self.page.goto(STOCK_PAGE_URL)
+    def _open_stock_list(self) -> None:
+        """Open the dashboard's Stock List section and wait for its table."""
+        if self.page.query_selector(STOCK_NAV_SELECTOR) is None:
+            self.page.goto(ACCOUNT_URL)
+        link = self.page.query_selector(STOCK_NAV_SELECTOR)
+        if link is not None:
+            link.evaluate("el => el.click()")
+        try:
+            self.page.wait_for_selector(
+                f"{STOCK_CONTAINER_SELECTOR} table tr td",
+                state="attached",
+                timeout=20000,
+            )
+        except Exception:
+            logger.debug("Stock list table did not appear; reading what loaded")
         try:
             self.page.wait_for_load_state("networkidle", timeout=15000)
         except Exception:
-            logger.debug("Stock page never went network-idle; reading it anyway")
+            pass
+
+    def fetch_stock(self) -> list[StockItem]:
+        self._open_stock_list()
         source_url = self.page.url
 
         # Materialize every row's cell text up front. ETA lookups below
         # navigate self.page away to a different site entirely, which would
         # invalidate any live element handles still held from this page.
         raw_rows: list[list[str]] = []
-        for table in self.page.query_selector_all("table"):
+        for table in self.page.query_selector_all(f"{STOCK_CONTAINER_SELECTOR} table"):
             for row in table.query_selector_all("tr"):
                 cell_texts = [
                     cell.inner_text().strip() for cell in row.query_selector_all("td")
