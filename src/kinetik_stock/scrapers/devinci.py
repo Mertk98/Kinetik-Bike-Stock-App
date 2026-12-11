@@ -195,14 +195,31 @@ def split_description(description: str) -> tuple[str, Optional[str]]:
     return description.strip(), None
 
 
-def devinci_model(product_title: str) -> str:
-    """'Bike Troy | 29" Deore 12s' -> 'Troy': the portal's description is
-    'Bike <Model> | <build> | <Colour>'; the model is the first segment
-    without the leading 'Bike'."""
-    first = product_title.split("|", 1)[0].strip()
-    if first.lower().startswith("bike "):
-        first = first[5:].strip()
-    return first or product_title.strip()
+FINISH_WORDS = {"gloss", "matte", "satin", "raw", "metallic"}
+
+
+def split_item_text(text: str, colours: set[str]) -> tuple[str, str]:
+    """'Devinci Troy ST Eagle 90 Gloss Feeling Purple L29' ->
+    ('Devinci Troy ST Eagle 90', 'Gloss Feeling Purple').
+
+    The size token at the end is dropped (it has its own column). The
+    colour is the longest trailing run of words matching a colour name the
+    portal itself uses (`colours`), plus any finish word (Gloss/Matte/...)
+    just before it. With no match, the whole text stays as the description.
+    """
+    tokens = text.split()
+    if tokens and SIZE_SUFFIX_RE.match(tokens[-1]):
+        tokens = tokens[:-1]
+    lowered = [t.lower() for t in tokens]
+    for colour in sorted(colours, key=lambda c: -len(c.split())):
+        words = [w.lower() for w in colour.split()]
+        n = len(words)
+        if n and n < len(tokens) and lowered[-n:] == words:
+            start = len(tokens) - n
+            while start > 1 and lowered[start - 1] in FINISH_WORDS:
+                start -= 1
+            return " ".join(tokens[:start]), " ".join(tokens[start:])
+    return " ".join(tokens), ""
 
 
 # Confirmed against the user's real 128-row inventory CSV: unlike the
@@ -240,8 +257,8 @@ DEVINCI_REPORT_FIELDNAMES = [
     "System ID",
     "Manufact. SKU",
     "Description",
-    "Size",
     "Colour",
+    "Size",
     "Status",
     "ETA",
 ]
@@ -301,12 +318,15 @@ def build_availability_report(items: list[StockItem], rows: list[dict]) -> list[
         (item.sku, item.size): item for item in items
     }
 
+    colours = {i.color.strip() for i in items if i.color and i.color.strip()}
+
     report_rows: list[dict] = []
     for row in rows:
         system_id = row["system_id"]
         sku = row["manufacturer_sku"]
         description = row["item_description"]
         size = _parse_size_from_description(description)
+        model_text, colour_text = split_item_text(description, colours)
 
         if not sku:
             # Per the user: no item number on file at all means the bike is
@@ -316,9 +336,9 @@ def build_availability_report(items: list[StockItem], rows: list[dict]) -> list[
                 {
                     "System ID": system_id,
                     "Manufact. SKU": sku,
-                    "Description": description,
+                    "Description": model_text,
+                    "Colour": colour_text,
                     "Size": size or "",
-                    "Colour": "",
                     "Status": "Discontinued",
                     "ETA": "N/A",
                 }
@@ -337,9 +357,9 @@ def build_availability_report(items: list[StockItem], rows: list[dict]) -> list[
                 {
                     "System ID": system_id,
                     "Manufact. SKU": sku,
-                    "Description": description,
+                    "Description": model_text,
+                    "Colour": colour_text,
                     "Size": size or "",
-                    "Colour": "",
                     "Status": "N/A",
                     "ETA": "N/A",
                 }
@@ -351,9 +371,9 @@ def build_availability_report(items: list[StockItem], rows: list[dict]) -> list[
             {
                 "System ID": system_id,
                 "Manufact. SKU": sku,
-                "Description": devinci_model(matched.product_title) or description,
+                "Description": model_text,
+                "Colour": colour_text,
                 "Size": size,
-                "Colour": matched.color or "",
                 "Status": status_text,
                 "ETA": eta_text,
             }

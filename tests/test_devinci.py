@@ -12,7 +12,7 @@ from kinetik_stock.config import BrandConfig
 from kinetik_stock.models import StockItem, StockStatus
 from kinetik_stock.scrapers import devinci as devinci_module
 from kinetik_stock.scrapers.devinci import (
-    devinci_model,
+    split_item_text,
     DevinciScraper,
     _closest_schedule_date,
     _decode_response_body,
@@ -729,7 +729,7 @@ def test_build_availability_report_matches_by_sku_and_size():
     )
     # Descriptions are passed through as-is now (they already carry their
     # own size), not rewritten with a "- SIZE" suffix.
-    assert by_id["1"]["Description"] == "Test Bike"
+    assert "Spartan" in by_id["1"]["Description"] and "XS29" not in by_id["1"]["Description"]
 
     # No Manufacturer SKU on file at all is treated as discontinued (per
     # the user).
@@ -774,6 +774,18 @@ def test_generate_availability_report_uses_fetch_stock_and_matches_size(tmp_path
     assert [r["Status"] for r in rows] == ["Available", "Available"]
 
 
-def test_devinci_model_extracted_from_portal_description():
-    assert devinci_model('Bike Troy | 29" Deore 12s') == "Troy"
-    assert devinci_model("Kobain") == "Kobain"
+def test_split_item_text_into_description_colour_size():
+    colours = {"Feeling Purple", "Smoky Sand"}
+    assert split_item_text("Devinci Troy ST Eagle 90 Gloss Feeling Purple L29", colours) == (
+        "Devinci Troy ST Eagle 90",
+        "Gloss Feeling Purple",
+    )
+    assert split_item_text("Devinci Troy GX 12S Smoky Sand S29/27.5", colours) == (
+        "Devinci Troy GX 12S",
+        "Smoky Sand",
+    )
+    # Unknown colour: nothing is guessed, size token still removed.
+    assert split_item_text("Devinci Kobain Deore Navy M29", colours) == (
+        "Devinci Kobain Deore Navy",
+        "",
+    )
