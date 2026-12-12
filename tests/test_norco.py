@@ -383,3 +383,10 @@ def test_fetch_stock_treats_missing_item_number_as_discontinued(tmp_path, monkey
 
     in_stock_item = next(i for i in items if i.sku == "IN-STOCK-ITEM")
     assert in_stock_item.status == StockStatus.IN_STOCK
+
+
+def test_clean_norco_description_removes_size_and_colour():
+    from kinetik_stock.scrapers.norco import clean_norco_description as c
+    assert c("Norco Charger A1 Sage Slate S27", "", "Sage Slate") == "Norco Charger A1"
+    assert c("Norco Sight A1 MX Silver/Green SZ1 (29/27.5)") == "Norco Sight A1 MX"
+    assert c("Norco Fluid FS1 20 Orange/Charcoal") == "Norco Fluid FS1 20"

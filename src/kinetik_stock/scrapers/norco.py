@@ -124,6 +124,51 @@ def _status_and_eta(row: dict) -> tuple[StockStatus, Optional[str]]:
     return StockStatus.OUT_OF_STOCK, None
 
 
+# Size tokens at the end of the user's item text: "SZ1", "SZ1 (29/27.5)",
+# "S27", "XXL29", "OS".
+_NORCO_SIZE_TAIL_RE = re.compile(
+    r"\s+(?:SZ\d+(?:\s*\([^)]*\))?|(?:XXS|XS|XXL|XL|S|M|L)\d+(?:/\d+(?:\.\d+)?)?|OS)\s*$",
+    re.IGNORECASE,
+)
+
+
+def clean_norco_description(text: str, portal_title: str = "", portal_colour: str = "") -> str:
+    """Item text minus its size and colour, e.g.
+    'Norco Charger A1 Sage Slate S27' -> 'Norco Charger A1'.
+
+    The size tail is stripped by pattern. The colour is removed by (1) the
+    portal's colour name when it matches the end of the text, else (2) cutting
+    after the portal's model name (#prodName) when the text starts with it,
+    else (3) a trailing 'A/B' colour token. Otherwise the text stays as is.
+    """
+    text = _NORCO_SIZE_TAIL_RE.sub("", text.strip())
+    tokens = text.split()
+    lowered = [t.lower() for t in tokens]
+
+    words = [w.lower() for w in portal_colour.split()]
+    n = len(words)
+    if n and n < len(tokens) and lowered[-n:] == words:
+        tokens = tokens[:-n]
+        lowered = lowered[:-n]
+        while len(tokens) > 1 and lowered[-1] in ("gloss", "matte", "satin", "raw", "metallic"):
+            tokens.pop(); lowered.pop()
+        return " ".join(tokens)
+
+    title_words = [w.lower() for w in portal_title.split()]
+    if title_words and title_words[0] == "norco" and lowered[:1] != ["norco"]:
+        title_words = title_words[1:]
+    if title_words:
+        # Longest run of the title's words found at the start of the text.
+        if lowered[: len(title_words)] == title_words:
+            return " ".join(tokens[: len(title_words)])
+        if lowered[:1] == ["norco"] and lowered[1 : 1 + len(title_words)] == title_words:
+            return " ".join(tokens[: 1 + len(title_words)])
+
+    if len(tokens) > 1 and "/" in tokens[-1]:
+        return " ".join(tokens[:-1])
+    return " ".join(tokens)
+
+
 def _format_quantity_display(quantity: int) -> str:
     # Confirmed against a real product page (Sight C2 150): the portal's own
     # per-warehouse display caps at "10+" once a warehouse's on-hand count
@@ -271,7 +316,7 @@ class NorcoScraper(BaseScraper):
             status_text, eta_text = "N/A", "N/A"
             size_text, colour_text = "", ""
             avail, eta_iso, price = "unknown", None, None
-            title_text = item_text
+            title_text = clean_norco_description(item_text)
 
             if not item_number:
                 # No Manufact. SKU on file at all means LTP has nothing to
@@ -301,9 +346,9 @@ class NorcoScraper(BaseScraper):
                     size_text, colour_text = matched.size or "", matched.color or ""
                     avail, eta_iso = matched.status.value, matched.eta_date
                     price = matched.regular_retail_price
-                    # Portal has size/colour as their own table columns, so
-                    # its model name is the clean title.
-                    title_text = matched.product_title or item_text
+                    title_text = clean_norco_description(
+                        item_text, matched.product_title or "", matched.color or ""
+                    )
 
             report_rows.append(
                 {
