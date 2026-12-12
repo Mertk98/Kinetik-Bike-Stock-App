@@ -32,7 +32,7 @@ from kinetik_stock.config import load_brand_configs  # noqa: E402
 from kinetik_stock.scrapers.devinci import (  # noqa: E402
     DEVINCI_ITEMS_CSV,
     DevinciScraper,
-    write_devinci_report_csv,
+    write_devinci_shared_csv,
 )
 
 
@@ -81,7 +81,7 @@ def main() -> int:
         finally:
             browser.close()
 
-    write_devinci_report_csv(rows, args.output)
+    write_devinci_shared_csv(rows, args.output)
     print(f"Wrote {len(rows)} rows to {args.output}")
     return 0
 

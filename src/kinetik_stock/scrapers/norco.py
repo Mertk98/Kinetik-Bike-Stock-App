@@ -9,6 +9,7 @@ from typing import Optional
 logger = logging.getLogger(__name__)
 
 from kinetik_stock.config import REPO_ROOT
+from kinetik_stock.csv_export import shared_row, write_shared_layout
 from kinetik_stock.models import StockItem, StockStatus
 from kinetik_stock.scrapers.base import BaseScraper
 
@@ -53,7 +54,7 @@ PRODUCT_PAGE_LOAD_TIMEOUT_MS = 15000
 # doesn't have one on file yet), "Item" (their own free-text model/size/
 # color description, kept only for the report - not parsed for anything).
 NORCO_ITEMS_CSV = REPO_ROOT / "config" / "norco_items.csv"
-NORCO_REPORT_FIELDNAMES = ["System ID", "Manufact. SKU", "Item", "Status", "ETA"]
+NORCO_REPORT_FIELDNAMES = ["System ID", "Manufact. SKU", "Item", "Size", "Colour", "Status", "ETA"]
 
 # Column labels vary by product line (e.g. an e-bike page might add "Motor"),
 # so columns are matched by their header text, not by a fixed col_N index.
@@ -123,6 +124,55 @@ def _status_and_eta(row: dict) -> tuple[StockStatus, Optional[str]]:
     return StockStatus.OUT_OF_STOCK, None
 
 
+# Size tokens at the end of the user's item text: "SZ1", "SZ1 (29/27.5)",
+# "S27", "XXL29", "OS".
+_NORCO_SIZE_TAIL_RE = re.compile(
+    r"\s+(?:SZ\d+(?:\s*\([^)]*\))?|(?:XXS|XS|XXL|XL|S|M|L)\d+(?:/\d+(?:\.\d+)?)?|OS)\s*$",
+    re.IGNORECASE,
+)
+
+
+def split_norco_text(
+    text: str, portal_title: str = "", portal_colour: str = ""
+) -> tuple[str, str]:
+    """'Norco Charger A1 Sage Slate S27' -> ('Norco Charger A1', 'Sage Slate').
+
+    The size tail is dropped (it has its own column). The colour is cut out
+    of the user's own text, so it keeps the user's wording, found by (1) the
+    portal's colour name matching the end of the text, else (2) the portal's
+    model name (#prodName) matching the start, else (3) a trailing 'A/B'
+    token. If none applies the colour is '' and the text stays whole.
+    """
+    tokens = _NORCO_SIZE_TAIL_RE.sub("", text.strip()).split()
+    lowered = [t.lower() for t in tokens]
+    finish = ("gloss", "matte", "satin", "raw", "metallic")
+
+    words = [w.lower() for w in portal_colour.split()]
+    n = len(words)
+    if n and n < len(tokens) and lowered[-n:] == words:
+        start = len(tokens) - n
+        while start > 1 and lowered[start - 1] in finish:
+            start -= 1
+        return " ".join(tokens[:start]), " ".join(tokens[start:])
+
+    title_words = [w.lower() for w in portal_title.split()]
+    if title_words and title_words[0] == "norco":
+        title_words = title_words[1:]
+    if title_words:
+        lead = 1 if lowered[:1] == ["norco"] else 0
+        end = lead + len(title_words)
+        if lowered[lead:end] == title_words and end < len(tokens):
+            return " ".join(tokens[:end]), " ".join(tokens[end:])
+
+    if len(tokens) > 1 and "/" in tokens[-1]:
+        return " ".join(tokens[:-1]), tokens[-1]
+    return " ".join(tokens), ""
+
+
+def clean_norco_description(text: str, portal_title: str = "", portal_colour: str = "") -> str:
+    return split_norco_text(text, portal_title, portal_colour)[0]
+
+
 def _format_quantity_display(quantity: int) -> str:
     # Confirmed against a real product page (Sight C2 150): the portal's own
     # per-warehouse display caps at "10+" once a warehouse's on-hand count
@@ -169,9 +219,14 @@ def _load_norco_items(path: Path = NORCO_ITEMS_CSV) -> list[dict]:
 def write_norco_report_csv(rows: list[dict], output_path: Path) -> None:
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with open(output_path, "w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=NORCO_REPORT_FIELDNAMES)
+        writer = csv.DictWriter(f, fieldnames=NORCO_REPORT_FIELDNAMES, extrasaction="ignore")
         writer.writeheader()
         writer.writerows(rows)
+
+
+def write_norco_shared_csv(rows: list[dict], output_path: Path) -> None:
+    """Same columns as every other brand's output (the Transition layout)."""
+    write_shared_layout(rows, output_path)
 
 
 class NorcoScraper(BaseScraper):
@@ -263,11 +318,16 @@ class NorcoScraper(BaseScraper):
                 row["item_text"],
             )
             status_text, eta_text = "N/A", "N/A"
+            size_text, colour_text = "", ""
+            avail, eta_iso, price = "unknown", None, None
+            title_text, input_colour = split_norco_text(item_text)
+            portal_colour = ""
 
             if not item_number:
                 # No Manufact. SKU on file at all means LTP has nothing to
                 # search for - per the user, treated as discontinued.
                 status_text, eta_text = "Discontinued", "N/A"
+                avail = "discontinued"
             else:
                 try:
                     page_items = self._scrape_item_page(item_number)
@@ -288,14 +348,28 @@ class NorcoScraper(BaseScraper):
                     )
                 else:
                     status_text, eta_text = _report_status_and_eta(matched)
+                    size_text = matched.size or ""
+                    portal_colour = matched.color or ""
+                    avail, eta_iso = matched.status.value, matched.eta_date
+                    price = matched.regular_retail_price
+                    title_text, input_colour = split_norco_text(
+                        item_text, matched.product_title or "", matched.color or ""
+                    )
 
+            colour_text = portal_colour or input_colour
             report_rows.append(
                 {
                     "System ID": system_id,
                     "Manufact. SKU": item_number,
                     "Item": item_text,
+                    "Size": size_text,
+                    "Colour": colour_text,
                     "Status": status_text,
                     "ETA": eta_text,
+                    "_shared": shared_row(
+                        self.brand_config.name, item_number, title_text, size_text,
+                        colour_text, price, avail, eta_iso,
+                    ),
                 }
             )
         return report_rows

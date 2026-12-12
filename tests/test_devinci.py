@@ -12,6 +12,7 @@ from kinetik_stock.config import BrandConfig
 from kinetik_stock.models import StockItem, StockStatus
 from kinetik_stock.scrapers import devinci as devinci_module
 from kinetik_stock.scrapers.devinci import (
+    split_item_text,
     DevinciScraper,
     _closest_schedule_date,
     _decode_response_body,
@@ -705,6 +706,7 @@ def test_build_availability_report_matches_by_sku_and_size():
         "Out of Stock",
         "N/A",
     )
+    assert all("Colour" in r for r in report_rows)
     assert (by_id["2"]["Size"], by_id["2"]["Status"], by_id["2"]["ETA"]) == (
         "S",
         "Available",
@@ -727,7 +729,7 @@ def test_build_availability_report_matches_by_sku_and_size():
     )
     # Descriptions are passed through as-is now (they already carry their
     # own size), not rewritten with a "- SIZE" suffix.
-    assert by_id["1"]["Description"] == "Bike Spartan MX GX AXS Deep Olive XS29"
+    assert "Spartan" in by_id["1"]["Description"] and "XS29" not in by_id["1"]["Description"]
 
     # No Manufacturer SKU on file at all is treated as discontinued (per
     # the user).
@@ -770,3 +772,40 @@ def test_generate_availability_report_uses_fetch_stock_and_matches_size(tmp_path
             browser.close()
 
     assert [r["Status"] for r in rows] == ["Available", "Available"]
+
+
+def test_split_item_text_into_description_colour_size():
+    colours = {"Feeling Purple", "Smoky Sand"}
+    assert split_item_text("Devinci Troy ST Eagle 90 Gloss Feeling Purple L29", colours) == (
+        "Devinci Troy ST Eagle 90",
+        "Gloss Feeling Purple",
+    )
+    assert split_item_text("Devinci Troy GX 12S Smoky Sand S29/27.5", colours) == (
+        "Devinci Troy GX 12S",
+        "Smoky Sand",
+    )
+    # Unknown colour: nothing is guessed, size token still removed.
+    assert split_item_text("Devinci Kobain Deore Navy M29", colours) == (
+        "Devinci Kobain Deore Navy",
+        "",
+    )
+
+
+def test_devinci_shared_csv_uses_the_transition_columns(tmp_path):
+    import csv
+    from kinetik_stock.csv_export import CSV_FIELDNAMES
+    from kinetik_stock.scrapers.devinci import write_devinci_shared_csv
+
+    items = [StockItem(brand="Devinci", sku="S1", product_title="x", status=StockStatus.IN_STOCK,
+                       size="L", color="Feeling Purple", regular_retail_price=5999.0)]
+    rows = build_availability_report(items, [{
+        "system_id": "1", "manufacturer_sku": "S1",
+        "item_description": "Devinci Troy ST Eagle 90 Gloss Feeling Purple L29",
+    }])
+    out = tmp_path / "d.csv"
+    write_devinci_shared_csv(rows, out)
+    got = list(csv.DictReader(open(out, encoding="utf-8")))
+    assert list(got[0].keys()) == CSV_FIELDNAMES
+    assert got[0]["brand"] == "Devinci" and got[0]["size"] == "L"
+    assert got[0]["product_title"] == "Devinci Troy ST Eagle 90"
+    assert got[0]["color"] == "Gloss Feeling Purple" and got[0]["availability"] == "in_stock"

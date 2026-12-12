@@ -8,6 +8,7 @@ from typing import Optional
 from urllib.parse import urlencode, urljoin
 
 from kinetik_stock.config import REPO_ROOT
+from kinetik_stock.csv_export import shared_row, write_shared_layout
 from kinetik_stock.models import StockItem, StockStatus
 from kinetik_stock.scrapers.base import BaseScraper
 
@@ -195,6 +196,33 @@ def split_description(description: str) -> tuple[str, Optional[str]]:
     return description.strip(), None
 
 
+FINISH_WORDS = {"gloss", "matte", "satin", "raw", "metallic"}
+
+
+def split_item_text(text: str, colours: set[str]) -> tuple[str, str]:
+    """'Devinci Troy ST Eagle 90 Gloss Feeling Purple L29' ->
+    ('Devinci Troy ST Eagle 90', 'Gloss Feeling Purple').
+
+    The size token at the end is dropped (it has its own column). The
+    colour is the longest trailing run of words matching a colour name the
+    portal itself uses (`colours`), plus any finish word (Gloss/Matte/...)
+    just before it. With no match, the whole text stays as the description.
+    """
+    tokens = text.split()
+    if tokens and SIZE_SUFFIX_RE.match(tokens[-1]):
+        tokens = tokens[:-1]
+    lowered = [t.lower() for t in tokens]
+    for colour in sorted(colours, key=lambda c: -len(c.split())):
+        words = [w.lower() for w in colour.split()]
+        n = len(words)
+        if n and n < len(tokens) and lowered[-n:] == words:
+            start = len(tokens) - n
+            while start > 1 and lowered[start - 1] in FINISH_WORDS:
+                start -= 1
+            return " ".join(tokens[:start]), " ".join(tokens[start:])
+    return " ".join(tokens), ""
+
+
 # Confirmed against the user's real 128-row inventory CSV: unlike the
 # assumption this module started with, each row is already one specific
 # SKU+size, not one row per SKU covering all 5 sizes - the same
@@ -225,11 +253,13 @@ def _parse_size_from_description(description: str) -> Optional[str]:
 # one output row per input row - not one per scraped size, which is what
 # this module originally (and wrongly) assumed and caused duplicate rows
 # for every size of a SKU on every one of that SKU's own input rows.
+BRAND_NAME = "Devinci"
 DEVINCI_ITEMS_CSV = REPO_ROOT / "config" / "devinci_items.csv"
 DEVINCI_REPORT_FIELDNAMES = [
     "System ID",
     "Manufact. SKU",
     "Description",
+    "Colour",
     "Size",
     "Status",
     "ETA",
@@ -259,9 +289,14 @@ def _load_devinci_items(path: Path = DEVINCI_ITEMS_CSV) -> list[dict]:
 def write_devinci_report_csv(rows: list[dict], output_path: Path) -> None:
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with open(output_path, "w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=DEVINCI_REPORT_FIELDNAMES)
+        writer = csv.DictWriter(f, fieldnames=DEVINCI_REPORT_FIELDNAMES, extrasaction="ignore")
         writer.writeheader()
         writer.writerows(rows)
+
+
+def write_devinci_shared_csv(rows: list[dict], output_path: Path) -> None:
+    """Same columns as every other brand's output (the Transition layout)."""
+    write_shared_layout(rows, output_path)
 
 
 def _report_status_and_eta(item: StockItem) -> tuple[str, str]:
@@ -290,12 +325,15 @@ def build_availability_report(items: list[StockItem], rows: list[dict]) -> list[
         (item.sku, item.size): item for item in items
     }
 
+    colours = {i.color.strip() for i in items if i.color and i.color.strip()}
+
     report_rows: list[dict] = []
     for row in rows:
         system_id = row["system_id"]
         sku = row["manufacturer_sku"]
         description = row["item_description"]
         size = _parse_size_from_description(description)
+        model_text, colour_text = split_item_text(description, colours)
 
         if not sku:
             # Per the user: no item number on file at all means the bike is
@@ -305,10 +343,14 @@ def build_availability_report(items: list[StockItem], rows: list[dict]) -> list[
                 {
                     "System ID": system_id,
                     "Manufact. SKU": sku,
-                    "Description": description,
+                    "Description": model_text,
+                    "Colour": colour_text,
                     "Size": size or "",
                     "Status": "Discontinued",
                     "ETA": "N/A",
+                    "_shared": shared_row(
+                        BRAND_NAME, sku, model_text, size, colour_text, None, "discontinued", None
+                    ),
                 }
             )
             continue
@@ -325,10 +367,14 @@ def build_availability_report(items: list[StockItem], rows: list[dict]) -> list[
                 {
                     "System ID": system_id,
                     "Manufact. SKU": sku,
-                    "Description": description,
+                    "Description": model_text,
+                    "Colour": colour_text,
                     "Size": size or "",
                     "Status": "N/A",
                     "ETA": "N/A",
+                    "_shared": shared_row(
+                        BRAND_NAME, sku, model_text, size, colour_text, None, "unknown", None
+                    ),
                 }
             )
             continue
@@ -338,10 +384,15 @@ def build_availability_report(items: list[StockItem], rows: list[dict]) -> list[
             {
                 "System ID": system_id,
                 "Manufact. SKU": sku,
-                "Description": description,
+                "Description": model_text,
+                "Colour": colour_text,
                 "Size": size,
                 "Status": status_text,
                 "ETA": eta_text,
+                "_shared": shared_row(
+                    BRAND_NAME, sku, model_text, size, colour_text,
+                    matched.regular_retail_price, matched.status.value, matched.eta_date,
+                ),
             }
         )
 
