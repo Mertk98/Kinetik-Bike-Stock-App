@@ -390,3 +390,11 @@ def test_clean_norco_description_removes_size_and_colour():
     assert c("Norco Charger A1 Sage Slate S27", "", "Sage Slate") == "Norco Charger A1"
     assert c("Norco Sight A1 MX Silver/Green SZ1 (29/27.5)") == "Norco Sight A1 MX"
     assert c("Norco Fluid FS1 20 Orange/Charcoal") == "Norco Fluid FS1 20"
+
+
+def test_split_norco_text_keeps_input_colour_wording():
+    from kinetik_stock.scrapers.norco import split_norco_text as sp
+    assert sp("Norco Charger A1 Sage Slate S27", "", "Black Raw") == ("Norco Charger A1 Sage Slate", "")
+    assert sp("Norco Charger A1 Sage Slate S27", "", "Sage Slate") == ("Norco Charger A1", "Sage Slate")
+    assert sp("Norco Charger A1 Sage Slate S27", "Charger A1", "Other") == ("Norco Charger A1", "Sage Slate")
+    assert sp("Norco Fluid FS1 20 Orange/Charcoal") == ("Norco Fluid FS1 20", "Orange/Charcoal")

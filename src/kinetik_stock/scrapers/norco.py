@@ -132,41 +132,45 @@ _NORCO_SIZE_TAIL_RE = re.compile(
 )
 
 
-def clean_norco_description(text: str, portal_title: str = "", portal_colour: str = "") -> str:
-    """Item text minus its size and colour, e.g.
-    'Norco Charger A1 Sage Slate S27' -> 'Norco Charger A1'.
+def split_norco_text(
+    text: str, portal_title: str = "", portal_colour: str = ""
+) -> tuple[str, str]:
+    """'Norco Charger A1 Sage Slate S27' -> ('Norco Charger A1', 'Sage Slate').
 
-    The size tail is stripped by pattern. The colour is removed by (1) the
-    portal's colour name when it matches the end of the text, else (2) cutting
-    after the portal's model name (#prodName) when the text starts with it,
-    else (3) a trailing 'A/B' colour token. Otherwise the text stays as is.
+    The size tail is dropped (it has its own column). The colour is cut out
+    of the user's own text, so it keeps the user's wording, found by (1) the
+    portal's colour name matching the end of the text, else (2) the portal's
+    model name (#prodName) matching the start, else (3) a trailing 'A/B'
+    token. If none applies the colour is '' and the text stays whole.
     """
-    text = _NORCO_SIZE_TAIL_RE.sub("", text.strip())
-    tokens = text.split()
+    tokens = _NORCO_SIZE_TAIL_RE.sub("", text.strip()).split()
     lowered = [t.lower() for t in tokens]
+    finish = ("gloss", "matte", "satin", "raw", "metallic")
 
     words = [w.lower() for w in portal_colour.split()]
     n = len(words)
     if n and n < len(tokens) and lowered[-n:] == words:
-        tokens = tokens[:-n]
-        lowered = lowered[:-n]
-        while len(tokens) > 1 and lowered[-1] in ("gloss", "matte", "satin", "raw", "metallic"):
-            tokens.pop(); lowered.pop()
-        return " ".join(tokens)
+        start = len(tokens) - n
+        while start > 1 and lowered[start - 1] in finish:
+            start -= 1
+        return " ".join(tokens[:start]), " ".join(tokens[start:])
 
     title_words = [w.lower() for w in portal_title.split()]
-    if title_words and title_words[0] == "norco" and lowered[:1] != ["norco"]:
+    if title_words and title_words[0] == "norco":
         title_words = title_words[1:]
     if title_words:
-        # Longest run of the title's words found at the start of the text.
-        if lowered[: len(title_words)] == title_words:
-            return " ".join(tokens[: len(title_words)])
-        if lowered[:1] == ["norco"] and lowered[1 : 1 + len(title_words)] == title_words:
-            return " ".join(tokens[: 1 + len(title_words)])
+        lead = 1 if lowered[:1] == ["norco"] else 0
+        end = lead + len(title_words)
+        if lowered[lead:end] == title_words and end < len(tokens):
+            return " ".join(tokens[:end]), " ".join(tokens[end:])
 
     if len(tokens) > 1 and "/" in tokens[-1]:
-        return " ".join(tokens[:-1])
-    return " ".join(tokens)
+        return " ".join(tokens[:-1]), tokens[-1]
+    return " ".join(tokens), ""
+
+
+def clean_norco_description(text: str, portal_title: str = "", portal_colour: str = "") -> str:
+    return split_norco_text(text, portal_title, portal_colour)[0]
 
 
 def _format_quantity_display(quantity: int) -> str:
@@ -316,7 +320,7 @@ class NorcoScraper(BaseScraper):
             status_text, eta_text = "N/A", "N/A"
             size_text, colour_text = "", ""
             avail, eta_iso, price = "unknown", None, None
-            title_text = clean_norco_description(item_text)
+            title_text, input_colour = split_norco_text(item_text)
 
             if not item_number:
                 # No Manufact. SKU on file at all means LTP has nothing to
@@ -343,13 +347,14 @@ class NorcoScraper(BaseScraper):
                     )
                 else:
                     status_text, eta_text = _report_status_and_eta(matched)
-                    size_text, colour_text = matched.size or "", matched.color or ""
+                    size_text = matched.size or ""
                     avail, eta_iso = matched.status.value, matched.eta_date
                     price = matched.regular_retail_price
-                    title_text = clean_norco_description(
+                    title_text, input_colour = split_norco_text(
                         item_text, matched.product_title or "", matched.color or ""
                     )
 
+            colour_text = input_colour
             report_rows.append(
                 {
                     "System ID": system_id,
