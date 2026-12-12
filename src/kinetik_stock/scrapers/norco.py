@@ -321,6 +321,7 @@ class NorcoScraper(BaseScraper):
             size_text, colour_text = "", ""
             avail, eta_iso, price = "unknown", None, None
             title_text, input_colour = split_norco_text(item_text)
+            portal_colour = ""
 
             if not item_number:
                 # No Manufact. SKU on file at all means LTP has nothing to
@@ -348,13 +349,14 @@ class NorcoScraper(BaseScraper):
                 else:
                     status_text, eta_text = _report_status_and_eta(matched)
                     size_text = matched.size or ""
+                    portal_colour = matched.color or ""
                     avail, eta_iso = matched.status.value, matched.eta_date
                     price = matched.regular_retail_price
                     title_text, input_colour = split_norco_text(
                         item_text, matched.product_title or "", matched.color or ""
                     )
 
-            colour_text = input_colour
+            colour_text = portal_colour or input_colour
             report_rows.append(
                 {
                     "System ID": system_id,
