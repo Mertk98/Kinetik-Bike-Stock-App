@@ -271,6 +271,7 @@ class NorcoScraper(BaseScraper):
             status_text, eta_text = "N/A", "N/A"
             size_text, colour_text = "", ""
             avail, eta_iso, price = "unknown", None, None
+            title_text = item_text
 
             if not item_number:
                 # No Manufact. SKU on file at all means LTP has nothing to
@@ -300,6 +301,9 @@ class NorcoScraper(BaseScraper):
                     size_text, colour_text = matched.size or "", matched.color or ""
                     avail, eta_iso = matched.status.value, matched.eta_date
                     price = matched.regular_retail_price
+                    # Portal has size/colour as their own table columns, so
+                    # its model name is the clean title.
+                    title_text = matched.product_title or item_text
 
             report_rows.append(
                 {
@@ -311,7 +315,7 @@ class NorcoScraper(BaseScraper):
                     "Status": status_text,
                     "ETA": eta_text,
                     "_shared": shared_row(
-                        self.brand_config.name, item_number, item_text, size_text,
+                        self.brand_config.name, item_number, title_text, size_text,
                         colour_text, price, avail, eta_iso,
                     ),
                 }
