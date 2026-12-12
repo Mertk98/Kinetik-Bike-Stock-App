@@ -784,10 +784,10 @@ def test_split_item_text_into_description_colour_size():
         "Devinci Troy GX 12S",
         "Smoky Sand",
     )
-    # Unknown colour: nothing is guessed, size token still removed.
+    # Colour unknown to the portal: taken from after the last spec word.
     assert split_item_text("Devinci Kobain Deore Navy M29", colours) == (
-        "Devinci Kobain Deore Navy",
-        "",
+        "Devinci Kobain Deore",
+        "Navy",
     )
 
 
@@ -809,3 +809,9 @@ def test_devinci_shared_csv_uses_the_transition_columns(tmp_path):
     assert got[0]["brand"] == "Devinci" and got[0]["size"] == "L"
     assert got[0]["product_title"] == "Devinci Troy ST Eagle 90"
     assert got[0]["color"] == "Gloss Feeling Purple" and got[0]["availability"] == "in_stock"
+
+
+def test_split_item_text_finds_colour_after_spec_words_without_portal_colour():
+    assert split_item_text("Devinci Troy GX 12S Alien Blue S29", set()) == ("Devinci Troy GX 12S", "Alien Blue")
+    assert split_item_text("Devinci Chainsaw XT 12S Ltd Gloss Green S29", set()) == ("Devinci Chainsaw XT 12S Ltd", "Gloss Green")
+    assert split_item_text("Devinci Troy ST Deore S29", set()) == ("Devinci Troy ST Deore", "")

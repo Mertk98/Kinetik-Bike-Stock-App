@@ -220,6 +220,31 @@ def split_item_text(text: str, colours: set[str]) -> tuple[str, str]:
             while start > 1 and lowered[start - 1] in FINISH_WORDS:
                 start -= 1
             return " ".join(tokens[:start]), " ".join(tokens[start:])
+    return _split_by_spec_words(tokens)
+
+
+# Words that make up a Devinci build/spec (group-set, motor, trim) and so are
+# never part of a colour. In the user's descriptions the colour is whatever
+# follows the last of these: "Troy GX 12S Alien Blue" -> "Alien Blue".
+SPEC_WORDS = {
+    "deore", "slx", "xt", "xtr", "gx", "nx", "sx", "x01", "axs", "eagle",
+    "bosch", "ltd", "carbon", "air", "dh", "mx", "st", "lite", "s1000",
+    "al", "alloy", "frameset", "bike",
+}
+_SPEC_NUM_RE = re.compile(r"^(\d+s?|s\d+|al\d+|\d+\.\d+)$", re.IGNORECASE)
+
+
+def _split_by_spec_words(tokens: list[str]) -> tuple[str, str]:
+    def is_spec(tok: str) -> bool:
+        return tok.lower() in SPEC_WORDS or bool(_SPEC_NUM_RE.match(tok))
+
+    last_spec = -1
+    for i, tok in enumerate(tokens):
+        if is_spec(tok):
+            last_spec = i
+    start = last_spec + 1
+    if 2 <= start < len(tokens) and len(tokens) - start <= 4:
+        return " ".join(tokens[:start]), " ".join(tokens[start:])
     return " ".join(tokens), ""
 
 
@@ -380,6 +405,7 @@ def build_availability_report(items: list[StockItem], rows: list[dict]) -> list[
             continue
 
         status_text, eta_text = _report_status_and_eta(matched)
+        colour_text = colour_text or (matched.color or "")
         report_rows.append(
             {
                 "System ID": system_id,
